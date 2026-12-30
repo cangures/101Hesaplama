@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#10653E" />
+  <g transform="rotate(-7 256 256)">
+    <rect x="136" y="96" width="240" height="316" rx="28" fill="#FAF8F2" />
+    <text x="256" y="258" font-family="system-ui, -apple-system, sans-serif" font-size="112" font-weight="800" fill="#232325" text-anchor="middle" letter-spacing="-4">101</text>
+    <polygon points="256,294 282,324 256,354 230,324" fill="#B91C1C" />
+  </g>
+</svg>

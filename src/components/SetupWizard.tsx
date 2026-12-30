@@ -1,9 +1,21 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, RotateCcw, Users, User } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  RotateCcw,
+  Users,
+  User,
+  Table2,
+  ClipboardCheck,
+  Download,
+} from 'lucide-react';
 import {
   GameConfig,
   GameMode,
   GameType,
+  LEDGER_MODE_LABELS,
+  LedgerMode,
   RoundsPerSet,
   SCORING_SYSTEM_LABELS,
   SET_SYSTEM_LABELS,
@@ -11,6 +23,7 @@ import {
   SetSystem,
 } from '../types/game';
 import { getDefaultParticipants } from '../utils/scoring';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface SetupWizardProps {
   initialConfig: GameConfig;
@@ -20,7 +33,7 @@ interface SetupWizardProps {
 }
 
 const STEPS = [
-  { id: 0, label: 'Mod & Sistem' },
+  { id: 0, label: 'Mod & Defter' },
   { id: 1, label: 'Kurallar' },
   { id: 2, label: 'Set & El' },
   { id: 3, label: 'Oyuncular' },
@@ -49,8 +62,12 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   onStartGame,
 }) => {
   const [step, setStep] = useState(0);
+  const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+
   const [config, setConfig] = useState<GameConfig>(() => ({
     ...initialConfig,
+    ledgerMode: initialConfig.ledgerMode ?? 'guided',
     scoringSystem: initialConfig.scoringSystem ?? 'klasik',
     rules: { ...initialConfig.rules },
     participants: initialConfig.participants.map((p, idx) => ({
@@ -72,6 +89,10 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       mode,
       participants: getDefaultParticipants(mode),
     }));
+  };
+
+  const setLedgerMode = (ledgerMode: LedgerMode) => {
+    setConfig((prev) => ({ ...prev, ledgerMode }));
   };
 
   const setScoringSystem = (scoringSystem: ScoringSystem) => {
@@ -113,7 +134,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     setConfig((prev) => {
       const next = [...prev.participants];
       const currentMembers: [string, string] = next[pairIndex].members
-        ? [...next[pairIndex].members] as [string, string]
+        ? ([...next[pairIndex].members] as [string, string])
         : ['', ''];
       currentMembers[memberIndex] = value;
       const m1 = currentMembers[0].trim() || `Oyuncu ${pairIndex * 2 + 1}`;
@@ -157,27 +178,44 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     <div className="min-h-dvh bg-[#FAF9F6] text-[#18181B] flex flex-col">
       {/* Compact top header */}
       <header className="w-full border-b border-[#E4E0D8] bg-[#FAF9F6]/95 backdrop-blur-sm sticky top-0 z-20 pt-safe">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          <h1
-            className="text-lg sm:text-xl font-bold tracking-tight whitespace-nowrap shrink-0"
-            style={{ fontFamily: 'var(--font-display)' }}
-          >
-            101 Yazboz
-          </h1>
-          {canResume ? (
-            <button
-              type="button"
-              onClick={onResume}
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-[#156B47] hover:text-[#0F5336] px-2.5 min-h-[40px] rounded-lg hover:bg-[#ECF6F0] transition-colors whitespace-nowrap shrink-0"
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/pwa-192x192.png"
+              alt="101 Yazboz"
+              className="w-8 h-8 rounded-lg object-cover shrink-0"
+            />
+            <h1
+              className="text-lg sm:text-xl font-bold tracking-tight whitespace-nowrap shrink-0"
+              style={{ fontFamily: 'var(--font-display)' }}
             >
-              <RotateCcw className="w-4 h-4" />
-              <span>Oyuna Dön</span>
-            </button>
-          ) : (
-            <span className="text-xs sm:text-sm text-[#8A867E] whitespace-nowrap shrink-0">
-              Masa Kurulumu
-            </span>
-          )}
+              101 Yazboz
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {!isInstalled && (isInstallable || isIOS) && (
+              <button
+                type="button"
+                onClick={() => (isInstallable ? install() : setShowIOSGuide(true))}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5C5953] hover:text-[#18181B] border border-[#E4E0D8] bg-white px-2.5 min-h-[36px] rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Yükle</span>
+              </button>
+            )}
+
+            {canResume && (
+              <button
+                type="button"
+                onClick={onResume}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-[#156B47] hover:text-[#0F5336] px-2.5 min-h-[40px] rounded-lg hover:bg-[#ECF6F0] transition-colors whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Oyuna Dön</span>
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -194,7 +232,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#18181B]"
                 style={{ fontFamily: 'var(--font-display)', textWrap: 'balance' }}
               >
-                {step === 0 && 'Oyun modu ve puanlama sistemi'}
+                {step === 0 && 'Oyun modu ve defter tipi'}
                 {step === 1 && 'Katlama ve ceza kuralları'}
                 {step === 2 && 'Set ve el ayarı'}
                 {step === 3 && 'Oyuncu isimleri'}
@@ -233,68 +271,105 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
             <section className="bg-white border border-[#E4E0D8] rounded-2xl p-5 sm:p-6">
               {step === 0 && (
                 <div className="space-y-6">
+                  {/* Defter Tipi: Rehberli vs Serbest Defter (Excel) */}
                   <div>
-                    <p className="text-sm font-medium text-[#5C5953] mb-2.5">Oyun Modu</p>
-                    <div className="space-y-2.5">
+                    <p className="text-sm font-medium text-[#5C5953] mb-2.5">Defter Tipi</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <button
                         type="button"
-                        onClick={() => setMode('pairs')}
-                        className={`w-full text-left p-4 rounded-xl border transition-colors min-h-[72px] flex items-start gap-3.5 ${
-                          config.mode === 'pairs'
+                        onClick={() => setLedgerMode('guided')}
+                        className={`text-left p-4 rounded-xl border transition-colors min-h-[78px] flex items-start gap-3 ${
+                          config.ledgerMode === 'guided'
                             ? 'border-[#156B47] bg-[#ECF6F0]/60'
                             : 'border-[#E4E0D8] hover:border-[#D1CBC0] bg-white'
                         }`}
                       >
-                        <div
-                          className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
-                            config.mode === 'pairs'
-                              ? 'bg-[#156B47] text-white'
-                              : 'bg-[#F3F1EC] text-[#5C5953]'
+                        <ClipboardCheck
+                          className={`w-5 h-5 mt-0.5 shrink-0 ${
+                            config.ledgerMode === 'guided'
+                              ? 'text-[#156B47]'
+                              : 'text-[#5C5953]'
                           }`}
-                        >
-                          <Users className="w-5 h-5" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-base font-semibold text-[#18181B]">Eşli</span>
-                            {config.mode === 'pairs' && (
-                              <span className="text-xs font-medium text-[#156B47]">Seçili</span>
-                            )}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-sm sm:text-base font-semibold text-[#18181B]">
+                            Rehberli Mod
                           </div>
-                          <p className="text-sm text-[#5C5953] mt-0.5">
-                            2 çift · 4 oyuncu eşleşik (takım adı olmadan)
+                          <p className="text-xs text-[#5C5953] mt-0.5">
+                            Ceza/bitiş yardımcılarıyla otomatik hesaplar.
                           </p>
                         </div>
                       </button>
 
                       <button
                         type="button"
+                        onClick={() => setLedgerMode('manual')}
+                        className={`text-left p-4 rounded-xl border transition-colors min-h-[78px] flex items-start gap-3 ${
+                          config.ledgerMode === 'manual'
+                            ? 'border-[#156B47] bg-[#ECF6F0]/60'
+                            : 'border-[#E4E0D8] hover:border-[#D1CBC0] bg-white'
+                        }`}
+                      >
+                        <Table2
+                          className={`w-5 h-5 mt-0.5 shrink-0 ${
+                            config.ledgerMode === 'manual'
+                              ? 'text-[#156B47]'
+                              : 'text-[#5C5953]'
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-sm sm:text-base font-semibold text-[#18181B]">
+                            Serbest Defter (Excel)
+                          </div>
+                          <p className="text-xs text-[#5C5953] mt-0.5">
+                            Soru sormaz; hücrelere ve cezalara direkt yazarsın.
+                          </p>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Oyun Modu */}
+                  <div className="border-t border-[#E4E0D8] pt-5">
+                    <p className="text-sm font-medium text-[#5C5953] mb-2.5">Oyun Modu</p>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setMode('pairs')}
+                        className={`text-left p-3.5 rounded-xl border transition-colors min-h-[68px] flex items-center gap-3 ${
+                          config.mode === 'pairs'
+                            ? 'border-[#156B47] bg-[#ECF6F0]/60'
+                            : 'border-[#E4E0D8] hover:border-[#D1CBC0] bg-white'
+                        }`}
+                      >
+                        <Users
+                          className={`w-5 h-5 shrink-0 ${
+                            config.mode === 'pairs' ? 'text-[#156B47]' : 'text-[#5C5953]'
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-base font-semibold text-[#18181B]">Eşli</div>
+                          <div className="text-[11px] text-[#5C5953]">2 çift · 4 kişi</div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => setMode('singles')}
-                        className={`w-full text-left p-4 rounded-xl border transition-colors min-h-[72px] flex items-start gap-3.5 ${
+                        className={`text-left p-3.5 rounded-xl border transition-colors min-h-[68px] flex items-center gap-3 ${
                           config.mode === 'singles'
                             ? 'border-[#156B47] bg-[#ECF6F0]/60'
                             : 'border-[#E4E0D8] hover:border-[#D1CBC0] bg-white'
                         }`}
                       >
-                        <div
-                          className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
-                            config.mode === 'singles'
-                              ? 'bg-[#156B47] text-white'
-                              : 'bg-[#F3F1EC] text-[#5C5953]'
+                        <User
+                          className={`w-5 h-5 shrink-0 ${
+                            config.mode === 'singles' ? 'text-[#156B47]' : 'text-[#5C5953]'
                           }`}
-                        >
-                          <User className="w-5 h-5" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-base font-semibold text-[#18181B]">Tekli</span>
-                            {config.mode === 'singles' && (
-                              <span className="text-xs font-medium text-[#156B47]">Seçili</span>
-                            )}
-                          </div>
-                          <p className="text-sm text-[#5C5953] mt-0.5">
-                            4 oyuncu · Herkes tek başına yarışır
-                          </p>
+                        />
+                        <div className="min-w-0">
+                          <div className="text-base font-semibold text-[#18181B]">Tekli</div>
+                          <div className="text-[11px] text-[#5C5953]">4 kişi tek</div>
                         </div>
                       </button>
                     </div>
@@ -303,18 +378,18 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                   {/* Puanlama Sistemi */}
                   <div className="border-t border-[#E4E0D8] pt-5">
                     <p className="text-sm font-medium text-[#5C5953] mb-2.5">Puanlama Sistemi</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-2 gap-2.5">
                       {(
                         [
                           {
                             value: 'klasik',
                             title: 'Klasik Sistem',
-                            desc: 'Bitiş -101 / -202 puan düşer.',
+                            desc: 'Bitiş -101 / -202',
                           },
                           {
                             value: 'bizim',
                             title: 'Bizim Sistem',
-                            desc: 'Eksi düşmez; biten 0 puan alır.',
+                            desc: 'Biten 0 puan alır',
                           },
                         ] as const
                       ).map((opt) => {
@@ -324,19 +399,16 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                             key={opt.value}
                             type="button"
                             onClick={() => setScoringSystem(opt.value)}
-                            className={`text-left p-4 rounded-xl border transition-colors min-h-[72px] ${
+                            className={`text-left p-3.5 rounded-xl border transition-colors min-h-[64px] ${
                               active
                                 ? 'border-[#156B47] bg-[#ECF6F0]/60'
                                 : 'border-[#E4E0D8] hover:border-[#D1CBC0] bg-white'
                             }`}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-base font-semibold text-[#18181B]">
-                                {opt.title}
-                              </span>
-                              {active && <Check className="w-4 h-4 text-[#156B47] shrink-0" />}
+                            <div className="text-sm sm:text-base font-semibold text-[#18181B]">
+                              {opt.title}
                             </div>
-                            <p className="text-xs text-[#5C5953] mt-1">{opt.desc}</p>
+                            <p className="text-[11px] text-[#5C5953] mt-0.5">{opt.desc}</p>
                           </button>
                         );
                       })}
@@ -347,6 +419,12 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
 
               {step === 1 && (
                 <div className="space-y-6">
+                  {config.ledgerMode === 'manual' && (
+                    <div className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E4E0D8] text-xs text-[#5C5953]">
+                      Serbest Defter modunda tüm sayıları hücrelere kendiniz girersiniz. Bu ayarlar yalnızca özet bilgisi içindir.
+                    </div>
+                  )}
+
                   {/* Katlama */}
                   <div>
                     <p className="text-sm font-medium text-[#5C5953] mb-2.5">Katlama</p>
@@ -395,7 +473,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                               config.scoringSystem === 'bizim'
                                 ? 'Okeyle biten 0 / diğerleri x2'
                                 : 'Okeyle biten -101 / diğerleri x2',
-                            desc: 'El sonunda otomatik uygulanır, istenirse değiştirilebilir.',
+                            desc: 'El sonunda varsayılan seçili gelir, istenirse değiştirilir.',
                           },
                           {
                             key: 'eldenFinishDouble',
@@ -447,7 +525,11 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                 <div className="space-y-6">
                   <div>
                     <p className="text-sm font-medium text-[#5C5953] mb-2.5">
-                      {config.setSystem === 'single' ? 'Oyun el sayısı' : 'Set başına el sayısı'}
+                      {config.ledgerMode === 'manual'
+                        ? 'Başlangıçta açılacak satır sayısı'
+                        : config.setSystem === 'single'
+                          ? 'Oyun el sayısı'
+                          : 'Set başına el sayısı'}
                     </p>
                     <div className="grid grid-cols-3 gap-2">
                       {ROUND_OPTIONS.map((opt) => {
@@ -613,7 +695,13 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                 onClick={handleNext}
                 className="min-h-[48px] px-7 rounded-xl bg-[#156B47] hover:bg-[#0F5336] text-white text-sm sm:text-base font-semibold flex items-center gap-2 transition-colors"
               >
-                <span>{step === STEPS.length - 1 ? 'Masayı Kur ve Başla' : 'Devam Et'}</span>
+                <span>
+                  {step === STEPS.length - 1
+                    ? config.ledgerMode === 'manual'
+                      ? 'Defteri Aç ve Başla'
+                      : 'Masayı Kur ve Başla'
+                    : 'Devam Et'}
+                </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -630,6 +718,12 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
               </h3>
 
               <dl className="divide-y divide-[#E4E0D8] text-sm">
+                <div className="py-3 flex items-center justify-between gap-4">
+                  <dt className="text-[#5C5953]">Defter Tipi</dt>
+                  <dd className="font-medium text-[#156B47]">
+                    {LEDGER_MODE_LABELS[config.ledgerMode]}
+                  </dd>
+                </div>
                 <div className="py-3 flex items-center justify-between gap-4">
                   <dt className="text-[#5C5953]">Mod</dt>
                   <dd className="font-medium text-[#18181B]">
@@ -656,14 +750,16 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                       : `${config.roundsPerSet} El · ${SET_SYSTEM_LABELS[config.setSystem]}`}
                   </dd>
                 </div>
-                <div className="py-3">
-                  <dt className="text-[#5C5953] mb-1.5">Aktif Kurallar</dt>
-                  <dd className="text-[#18181B] leading-relaxed text-xs sm:text-sm">
-                    {activeRuleSummary.length > 0
-                      ? activeRuleSummary.join(' · ')
-                      : 'Özel çarpan kapalı'}
-                  </dd>
-                </div>
+                {config.ledgerMode === 'guided' && (
+                  <div className="py-3">
+                    <dt className="text-[#5C5953] mb-1.5">Aktif Kurallar</dt>
+                    <dd className="text-[#18181B] leading-relaxed text-xs sm:text-sm">
+                      {activeRuleSummary.length > 0
+                        ? activeRuleSummary.join(' · ')
+                        : 'Özel çarpan kapalı'}
+                    </dd>
+                  </div>
+                )}
                 <div className="py-3">
                   <dt className="text-[#5C5953] mb-2">
                     {config.mode === 'pairs' ? 'Çiftler' : 'Oyuncular'}
@@ -692,10 +788,6 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                   </dd>
                 </div>
               </dl>
-
-              <p className="mt-4 pt-3 border-t border-[#E4E0D8] text-xs text-[#8A867E] leading-relaxed">
-                Tüm setler, eller, cezalar ve açık set konumu bu cihazın tarayıcısında otomatik saklanır.
-              </p>
             </div>
           </aside>
         </div>
@@ -719,11 +811,53 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
             onClick={handleNext}
             className="flex-1 min-h-[50px] px-5 rounded-xl bg-[#156B47] hover:bg-[#0F5336] text-white text-base font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
           >
-            <span>{step === STEPS.length - 1 ? 'Masayı Kur ve Başla' : 'Devam Et'}</span>
+            <span>
+              {step === STEPS.length - 1
+                ? config.ledgerMode === 'manual'
+                  ? 'Defteri Aç ve Başla'
+                  : 'Masayı Kur ve Başla'
+                : 'Devam Et'}
+            </span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
       </div>
+
+      {/* iOS Safari install instruction modal */}
+      {showIOSGuide && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          onClick={() => setShowIOSGuide(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-white rounded-2xl p-6 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3">
+              <img
+                src="/apple-touch-icon.png"
+                alt="101 Yazboz"
+                className="w-12 h-12 rounded-xl"
+              />
+              <div>
+                <h3 className="text-base font-bold text-[#18181B]">Ana Ekrana Ekle</h3>
+                <p className="text-xs text-[#8A867E]">iPhone / iPad Safari</p>
+              </div>
+            </div>
+            <p className="text-sm text-[#5C5953] leading-relaxed">
+              1. Safari alt menüsünden <strong>Paylaş</strong> simgesine dokunun.<br />
+              2. Aşağı kaydırıp <strong>Ana Ekrana Ekle</strong> seçeneğini seçin.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowIOSGuide(false)}
+              className="w-full min-h-[46px] rounded-xl bg-[#18181B] text-white text-sm font-semibold"
+            >
+              Tamam
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -15,6 +15,7 @@ import {
   formatSignedScore,
   getDefaultFinishBonus,
   getRoundsInCurrentSet,
+  parseSimpleScore,
   sumPenaltiesForParticipant,
 } from '../utils/scoring';
 
@@ -46,13 +47,14 @@ export const RoundModal: React.FC<RoundModalProps> = ({
 }) => {
   const [winnerId, setWinnerId] = useState<string | null>(null);
   const [finishType, setFinishType] = useState<FinishType>('normal');
-  const [finishBonus, setFinishBonus] = useState<number>(0);
+  const [finishBonusInput, setFinishBonusInput] = useState<string>('0');
   const [doubleOthers, setDoubleOthers] = useState<boolean>(false);
   const [drafts, setDrafts] = useState<Record<string, ParticipantFormState>>({});
   const [roundPenalties, setRoundPenalties] = useState<PenaltyEntry[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const isBizim = game.config.scoringSystem === 'bizim';
+  const finishBonus = parseSimpleScore(finishBonusInput);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -61,7 +63,7 @@ export const RoundModal: React.FC<RoundModalProps> = ({
     if (editingRound) {
       setWinnerId(editingRound.winnerId);
       setFinishType(editingRound.finishType);
-      setFinishBonus(editingRound.finishBonus);
+      setFinishBonusInput(String(editingRound.finishBonus));
       setDoubleOthers(editingRound.doubleOthersApplied);
       setRoundPenalties([...editingRound.penalties]);
 
@@ -70,7 +72,7 @@ export const RoundModal: React.FC<RoundModalProps> = ({
         const existing = editingRound.entries[p.id];
         nextDrafts[p.id] = {
           inputValue:
-            existing && !existing.didNotOpen && existing.handScore > 0
+            existing && !existing.didNotOpen && existing.handScore !== 0
               ? String(existing.handScore)
               : '',
           didNotOpen: existing?.didNotOpen ?? false,
@@ -82,7 +84,9 @@ export const RoundModal: React.FC<RoundModalProps> = ({
     } else {
       setWinnerId(game.config.participants[0]?.id ?? null);
       setFinishType('normal');
-      setFinishBonus(getDefaultFinishBonus(game.config.scoringSystem, 'normal'));
+      setFinishBonusInput(
+        String(getDefaultFinishBonus(game.config.scoringSystem, 'normal'))
+      );
       setDoubleOthers(false);
       setRoundPenalties([...game.currentPenalties]);
 
@@ -97,7 +101,13 @@ export const RoundModal: React.FC<RoundModalProps> = ({
       }
       setDrafts(nextDrafts);
     }
-  }, [isOpen, editingRound, game.config.participants, game.config.scoringSystem, game.currentPenalties]);
+  }, [
+    isOpen,
+    editingRound,
+    game.config.participants,
+    game.config.scoringSystem,
+    game.currentPenalties,
+  ]);
 
   if (!isOpen) return null;
 
@@ -109,13 +119,15 @@ export const RoundModal: React.FC<RoundModalProps> = ({
     setFinishType(type);
     if (type === 'none') {
       setWinnerId(null);
-      setFinishBonus(0);
+      setFinishBonusInput('0');
       setDoubleOthers(false);
     } else {
       if (!winnerId) {
         setWinnerId(game.config.participants[0]?.id ?? null);
       }
-      setFinishBonus(getDefaultFinishBonus(game.config.scoringSystem, type));
+      setFinishBonusInput(
+        String(getDefaultFinishBonus(game.config.scoringSystem, type))
+      );
       if (type === 'normal') {
         setDoubleOthers(false);
       } else if (type === 'okey') {
@@ -130,11 +142,13 @@ export const RoundModal: React.FC<RoundModalProps> = ({
     setWinnerId(id);
     if (id === null) {
       setFinishType('none');
-      setFinishBonus(0);
+      setFinishBonusInput('0');
       setDoubleOthers(false);
     } else if (finishType === 'none') {
       setFinishType('normal');
-      setFinishBonus(getDefaultFinishBonus(game.config.scoringSystem, 'normal'));
+      setFinishBonusInput(
+        String(getDefaultFinishBonus(game.config.scoringSystem, 'normal'))
+      );
     }
   };
 
@@ -176,9 +190,9 @@ export const RoundModal: React.FC<RoundModalProps> = ({
       didNotOpenValue: 202 as const,
       isDoubleOpen: false,
     };
-    const numericHand = parseInt(form.inputValue, 10);
+    const numericHand = parseSimpleScore(form.inputValue);
     const draftInput: RoundDraftInput = {
-      handScore: Number.isFinite(numericHand) ? Math.max(0, numericHand) : 0,
+      handScore: numericHand,
       didNotOpen: form.didNotOpen,
       didNotOpenValue: form.didNotOpen ? form.didNotOpenValue : null,
       isDoubleOpen: form.isDoubleOpen,
@@ -238,18 +252,7 @@ export const RoundModal: React.FC<RoundModalProps> = ({
     ? `Set ${editingRound.setNumber} · ${editingRound.roundInSet}. Eli Düzenle`
     : `Set ${game.currentSet} · ${roundsInActiveSet.length + 1}. Eli Bitir`;
 
-  const finishBonusChoices =
-    finishType === 'normal'
-      ? isBizim
-        ? [0, -101]
-        : [0, -101]
-      : finishType === 'okey'
-        ? isBizim
-          ? [0, -101, -202]
-          : [-101, -202]
-        : isBizim
-          ? [0, -202]
-          : [-202];
+  const finishBonusChoices = [0, -101, -202];
 
   return (
     <div
@@ -278,7 +281,7 @@ export const RoundModal: React.FC<RoundModalProps> = ({
               {roundLabel}
             </h2>
             <p className="text-[11px] text-[#8A867E]">
-              {isBizim ? 'Bizim Sistem · Eksi düşmez (0 puan)' : 'Klasik Sistem'}
+              {isBizim ? 'Bizim Sistem · Eksi düşmez (0 puan)' : 'Klasik Sistem'} · Serbest +/- girişi açık
             </p>
           </div>
           <button
@@ -322,13 +325,13 @@ export const RoundModal: React.FC<RoundModalProps> = ({
 
             {finishType !== 'none' && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E4E0D8]">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs text-[#5C5953] mr-1">Bitiş puanı:</span>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-xs text-[#5C5953]">Bitiş:</span>
                   {finishBonusChoices.map((val) => (
                     <button
                       key={val}
                       type="button"
-                      onClick={() => setFinishBonus(val)}
+                      onClick={() => setFinishBonusInput(String(val))}
                       className={`min-h-[34px] px-2.5 rounded-lg text-xs font-semibold tabular-nums border transition-colors ${
                         finishBonus === val
                           ? 'border-[#156B47] bg-[#ECF6F0] text-[#156B47]'
@@ -338,6 +341,17 @@ export const RoundModal: React.FC<RoundModalProps> = ({
                       {val}
                     </button>
                   ))}
+                  {/* Custom free-form finish bonus */}
+                  <input
+                    type="text"
+                    inputMode="text"
+                    value={finishBonusInput}
+                    onChange={(e) => setFinishBonusInput(e.target.value)}
+                    aria-label="Özel bitiş puanı"
+                    placeholder="özel"
+                    className="w-16 h-[34px] px-2 rounded-lg border border-[#D1CBC0] bg-white text-xs font-semibold text-center tabular-nums focus:outline-none focus:border-[#156B47]"
+                    style={{ fontFamily: 'var(--font-mono)', fontSize: '16px' }}
+                  />
                 </div>
 
                 {(finishType === 'okey' || finishType === 'elden') && (
@@ -348,7 +362,7 @@ export const RoundModal: React.FC<RoundModalProps> = ({
                       onChange={(e) => setDoubleOthers(e.target.checked)}
                       className="w-4 h-4 accent-[#156B47] rounded"
                     />
-                    <span>Diğerlerine x2 uygula</span>
+                    <span>Diğerlerine x2</span>
                   </label>
                 )}
               </div>
@@ -387,7 +401,10 @@ export const RoundModal: React.FC<RoundModalProps> = ({
 
           {/* 3. Hand score inputs */}
           <div className="space-y-3 border-t border-[#E4E0D8] pt-4">
-            <p className="text-xs font-semibold text-[#5C5953]">Elde kalan sayılar</p>
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-[#5C5953]">Elde kalan sayılar</p>
+              <span className="text-[11px] text-[#8A867E]">Örn: 45 · -50 · 45+12</span>
+            </div>
 
             {game.config.participants.map((p) => {
               const isWinner = finishType !== 'none' && winnerId === p.id;
@@ -399,6 +416,22 @@ export const RoundModal: React.FC<RoundModalProps> = ({
               };
               const computed = getComputedEntry(p.id);
               const penaltyTotal = sumPenaltiesForParticipant(roundPenalties, p.id);
+              const mult = computed.multiplierUsed ?? 1;
+
+              // Crystal-clear formula breakdown string
+              const formulaText = isWinner
+                ? penaltyTotal !== 0
+                  ? `${finishBonus} ${penaltyTotal > 0 ? '+' : '-'} ${Math.abs(penaltyTotal)} ceza = ${computed.netScore}`
+                  : `Bitiş: ${finishBonus}`
+                : mult > 1 || penaltyTotal !== 0
+                  ? `${form.didNotOpen ? form.didNotOpenValue : computed.handScore}${
+                      mult > 1 ? ` × ${mult}` : ''
+                    }${
+                      penaltyTotal !== 0
+                        ? ` ${penaltyTotal > 0 ? '+' : '-'} ${Math.abs(penaltyTotal)} ceza`
+                        : ''
+                    } = ${computed.netScore}`
+                  : '';
 
               return (
                 <div
@@ -432,19 +465,18 @@ export const RoundModal: React.FC<RoundModalProps> = ({
                         }`}
                         style={{ fontFamily: 'var(--font-mono)' }}
                       >
-                        {formatSignedScore(computed.netScore)}
+                        {computed.netScore}
                       </span>
-                      <span className="block text-[10px] text-[#8A867E]">Net toplam</span>
+                      <span className="block text-[10px] text-[#8A867E]">Bu el toplam</span>
                     </div>
                   </div>
 
                   {!isWinner ? (
-                    <div className="space-y-2.5">
+                    <div className="space-y-2">
                       <div className="flex items-center gap-2">
                         <input
-                          type="number"
-                          inputMode="numeric"
-                          min="0"
+                          type="text"
+                          inputMode="text"
                           value={
                             form.didNotOpen ? String(form.didNotOpenValue) : form.inputValue
                           }
@@ -487,7 +519,7 @@ export const RoundModal: React.FC<RoundModalProps> = ({
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <label className="inline-flex items-center gap-2 text-[#5C5953] font-medium cursor-pointer select-none min-h-[32px]">
                           <input
                             type="checkbox"
@@ -500,26 +532,22 @@ export const RoundModal: React.FC<RoundModalProps> = ({
                           <span>Çiftle kaldı (x2)</span>
                         </label>
 
-                        <div className="text-[#8A867E] tabular-nums text-right">
-                          {doubleOthers && (finishType === 'okey' || finishType === 'elden') && (
-                            <span className="text-[#B91C1C] font-medium">Bitiş x2</span>
-                          )}
-                          {penaltyTotal !== 0 && (
-                            <span className="ml-2 text-[#B91C1C] font-medium">
-                              Ceza: {formatSignedScore(penaltyTotal)}
-                            </span>
-                          )}
-                        </div>
+                        {formulaText && (
+                          <span
+                            className="text-[11px] font-medium text-[#5C5953] tabular-nums"
+                            style={{ fontFamily: 'var(--font-mono)' }}
+                          >
+                            {formulaText}
+                          </span>
+                        )}
                       </div>
                     </div>
                   ) : (
-                    <div className="text-xs text-[#5C5953] flex items-center justify-between tabular-nums">
-                      <span>Bitiş puanı: {formatSignedScore(finishBonus)}</span>
-                      {penaltyTotal !== 0 && (
-                        <span className="text-[#B91C1C] font-medium">
-                          Bu el ceza: {formatSignedScore(penaltyTotal)}
-                        </span>
-                      )}
+                    <div
+                      className="text-xs text-[#5C5953] tabular-nums"
+                      style={{ fontFamily: 'var(--font-mono)' }}
+                    >
+                      {formulaText}
                     </div>
                   )}
                 </div>
@@ -544,9 +572,7 @@ export const RoundModal: React.FC<RoundModalProps> = ({
                       className="px-3 py-2 flex items-center justify-between gap-2 bg-[#FAF9F6] text-xs"
                     >
                       <span className="truncate text-[#18181B]">
-                        <span className="font-medium">
-                          {pen.memberName || pName}
-                        </span>{' '}
+                        <span className="font-medium">{pen.memberName || pName}</span>{' '}
                         · {PENALTY_SHORT_LABELS[pen.category]}
                         {pen.tileValue ? ` (taş ${pen.tileValue})` : ''}
                         {pen.note ? ` · ${pen.note}` : ''}

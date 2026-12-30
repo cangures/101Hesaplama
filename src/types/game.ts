@@ -1,4 +1,5 @@
 export type GameMode = 'pairs' | 'singles';
+export type LedgerMode = 'guided' | 'manual';
 export type ScoringSystem = 'klasik' | 'bizim';
 export type GameType = 'katlamali' | 'katlamasiz';
 export type SetSystem = 'single' | 'bo3' | 'bo5' | 'bo7';
@@ -14,12 +15,13 @@ export interface Participant {
   id: string;
   /** Singles: player name. Pairs: derived display name "Ali / Veli" kept in sync with members */
   name: string;
-  /** In pairs mode, stores the two required individual player names (no team names) */
+  /** In pairs mode, stores the two individual player names (no team names) */
   members?: [string, string];
 }
 
 export interface GameConfig {
   mode: GameMode;
+  ledgerMode: LedgerMode;
   scoringSystem: ScoringSystem;
   gameType: GameType;
   rules: GameRules;
@@ -58,6 +60,8 @@ export interface RoundEntry {
   didNotOpen: boolean;
   didNotOpenValue: 202 | 404 | null;
   isDoubleOpen: boolean;
+  /** Optional raw expression or custom adjustment */
+  multiplierUsed?: number;
   /** Score derived from hand remainder, multipliers, or finish bonus */
   baseScore: number;
   /** Sum of penalties recorded during this round */
@@ -80,6 +84,26 @@ export interface CompletedRound {
   completedAt: number;
 }
 
+export interface ManualRow {
+  id: string;
+  setNumber: number;
+  label: string;
+  /** Raw editable string per participantId (supports integers, negatives, and simple +/- sums like "101+45") */
+  values: Record<string, string>;
+  createdAt: number;
+}
+
+export interface ManualPenaltyItem {
+  id: string;
+  setNumber: number;
+  participantId: string;
+  /** Raw editable string (e.g. "101", "-50", "70+30") */
+  value: string;
+  /** Free short label (e.g. "işlek", "Ali", "yandan") */
+  label: string;
+  createdAt: number;
+}
+
 export interface CompletedSet {
   setNumber: number;
   winnerId: string;
@@ -98,6 +122,10 @@ export interface ActiveGame {
   /** Highest set number created so far (always >= currentSet) */
   maxSetCreated: number;
   rounds: CompletedRound[];
+  /** Manual (Excel-like) score rows */
+  manualRows: ManualRow[];
+  /** Manual inline penalty entries placed cleanly beneath each column */
+  manualPenalties: ManualPenaltyItem[];
   completedSets: CompletedSet[];
   currentPenalties: PenaltyEntry[];
   createdAt: number;
@@ -151,4 +179,9 @@ export const SET_SYSTEM_LABELS: Record<SetSystem, string> = {
 export const SCORING_SYSTEM_LABELS: Record<ScoringSystem, string> = {
   klasik: 'Klasik Sistem',
   bizim: 'Bizim Sistem',
+};
+
+export const LEDGER_MODE_LABELS: Record<LedgerMode, string> = {
+  guided: 'Rehberli',
+  manual: 'Serbest Defter',
 };

@@ -1,13 +1,20 @@
 import React from 'react';
 import { Undo2, SlidersHorizontal } from 'lucide-react';
-import { ActiveGame, SCORING_SYSTEM_LABELS } from '../types/game';
 import {
+  ActiveGame,
+  LEDGER_MODE_LABELS,
+  SCORING_SYSTEM_LABELS,
+} from '../types/game';
+import {
+  calculateManualSetBreakdown,
   calculateSetTotals,
   calculateSetWins,
+  formatSignedScore,
   getLeaderAndHighest,
   getParticipantLines,
   getRoundsForSet,
   getSetStatus,
+  sumPenaltiesForParticipant,
 } from '../utils/scoring';
 import { SetSwitcherBar } from './SetSwitcherBar';
 
@@ -32,7 +39,11 @@ export const ScorepadHeader: React.FC<ScorepadHeaderProps> = ({
   onReturnToActiveSet,
   onAddNewSet,
 }) => {
+  const isManual = game.config.ledgerMode === 'manual';
   const totals = calculateSetTotals(game, viewingSetNumber);
+  const manualBreakdown = isManual
+    ? calculateManualSetBreakdown(game, viewingSetNumber)
+    : null;
   const setWins = calculateSetWins(game);
   const roundsInViewedSet = getRoundsForSet(game, viewingSetNumber);
   const { status: viewedSetStatus } = getSetStatus(game, viewingSetNumber);
@@ -42,39 +53,40 @@ export const ScorepadHeader: React.FC<ScorepadHeaderProps> = ({
   );
 
   const isPairs = game.config.mode === 'pairs';
+  const isViewingActive = viewingSetNumber === game.currentSet && !game.isFinished;
   const currentRoundDisplay =
     viewedSetStatus === 'completed'
       ? roundsInViewedSet.length
       : roundsInViewedSet.length + 1;
 
-  const roundLabel =
-    game.config.roundsPerSet !== null
-      ? `El ${Math.min(currentRoundDisplay, game.config.roundsPerSet)}/${game.config.roundsPerSet}`
-      : `El ${currentRoundDisplay}`;
+  const metaText = isManual
+    ? LEDGER_MODE_LABELS.manual
+    : `${
+        game.config.roundsPerSet !== null
+          ? `El ${Math.min(currentRoundDisplay, game.config.roundsPerSet)}/${game.config.roundsPerSet}`
+          : `El ${currentRoundDisplay}`
+      } · ${SCORING_SYSTEM_LABELS[game.config.scoringSystem]}`;
 
   return (
-    <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#D1CBC0] pt-safe">
+    <header className="shrink-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#D1CBC0] pt-safe">
       <div className="max-w-4xl mx-auto">
         {/* Compact top utility row */}
         <div className="px-3 sm:px-6 h-11 flex items-center justify-between gap-2 border-b border-[#E4E0D8]">
-          <div className="flex items-baseline gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <img
+              src="/pwa-192x192.png"
+              alt="101"
+              className="w-6 h-6 rounded-md object-cover shrink-0"
+            />
             <h1
               className="text-base font-bold tracking-tight text-[#18181B] whitespace-nowrap shrink-0"
               style={{ fontFamily: 'var(--font-display)' }}
             >
               101 Yazboz
             </h1>
-            <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-[#5C5953] truncate tabular-nums">
-              <span>{roundLabel}</span>
-              <span aria-hidden="true">·</span>
-              <span>{SCORING_SYSTEM_LABELS[game.config.scoringSystem]}</span>
-              <span className="hidden sm:inline" aria-hidden="true">
-                ·
-              </span>
-              <span className="hidden sm:inline">
-                {game.config.gameType === 'katlamali' ? 'Katlamalı' : 'Katlamasız'}
-              </span>
-            </div>
+            <span className="text-[11px] sm:text-xs text-[#5C5953] truncate tabular-nums">
+              {metaText}
+            </span>
           </div>
 
           <div className="flex items-center gap-0.5 shrink-0">
@@ -126,6 +138,12 @@ export const ScorepadHeader: React.FC<ScorepadHeaderProps> = ({
             const isHighest = hasSpread && highestIds.includes(p.id);
             const wins = setWins[p.id] ?? 0;
 
+            const livePenalty =
+              !isManual && isViewingActive
+                ? sumPenaltiesForParticipant(game.currentPenalties, p.id)
+                : 0;
+            const manualPen = manualBreakdown?.penalties[p.id] ?? 0;
+
             return (
               <div
                 key={p.id}
@@ -137,7 +155,6 @@ export const ScorepadHeader: React.FC<ScorepadHeaderProps> = ({
                       : 'bg-white'
                 }`}
               >
-                {/* Stacked names in pairs mode, single name in singles mode */}
                 {isPairs && lines.length === 2 ? (
                   <div className="text-xs sm:text-sm font-semibold text-[#18181B] leading-[1.2] mb-0.5">
                     <div className="truncate">{lines[0]}</div>
@@ -162,7 +179,8 @@ export const ScorepadHeader: React.FC<ScorepadHeaderProps> = ({
                   {score}
                 </div>
 
-                <div className="min-h-[14px] mt-0.5 flex items-center justify-center gap-1 text-[10px] sm:text-[11px] leading-none">
+                {/* Clear, unambiguous breakdown note */}
+                <div className="min-h-[14px] mt-0.5 flex flex-wrap items-center justify-center gap-x-1 text-[10px] leading-tight">
                   {isLeader && (
                     <span className="font-medium text-[#156B47]">
                       {viewedSetStatus === 'completed' ? 'Kazandı' : 'Lider'}
@@ -171,10 +189,19 @@ export const ScorepadHeader: React.FC<ScorepadHeaderProps> = ({
                   {isHighest && (
                     <span className="font-medium text-[#B91C1C]">Yüksek</span>
                   )}
-                  {game.completedSets.length > 0 && (
+                  {livePenalty !== 0 && (
+                    <span className="text-[#B91C1C] tabular-nums">
+                      · {formatSignedScore(livePenalty)} dahil
+                    </span>
+                  )}
+                  {isManual && manualPen !== 0 && (
                     <span className="text-[#5C5953] tabular-nums">
-                      {(isLeader || isHighest) ? '· ' : ''}
-                      {wins} set
+                      · ceza {formatSignedScore(manualPen)}
+                    </span>
+                  )}
+                  {game.completedSets.length > 0 && (
+                    <span className="text-[#8A867E] tabular-nums">
+                      · {wins} set
                     </span>
                   )}
                 </div>

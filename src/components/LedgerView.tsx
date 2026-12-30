@@ -33,36 +33,50 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   const participantLabelById = (id: string) =>
     participants.find((p) => p.id === id)?.name ?? '';
 
-  const getCellSubnotes = (round: CompletedRound, participantId: string): string[] => {
+  /**
+   * Produces a crystal-clear breakdown string explaining how the bold net score
+   * was formed so users never wonder whether penalties or multipliers are already included.
+   */
+  const getClearBreakdown = (round: CompletedRound, participantId: string): string => {
     const entry = round.entries[participantId];
-    if (!entry) return [];
-    const notes: string[] = [];
+    if (!entry) return '';
 
-    if (round.winnerId === participantId && round.finishType !== 'none') {
-      if (round.finishType === 'okey') notes.push('okey bitiş');
-      else if (round.finishType === 'elden') notes.push('kafa bitiş');
-      else notes.push('bitiş');
-    } else {
-      if (entry.didNotOpen) {
-        notes.push(entry.didNotOpenValue === 404 ? 'açmadı 404' : 'açmadı');
-      }
-      if (entry.isDoubleOpen) {
-        notes.push('çift x2');
-      } else if (round.doubleOthersApplied && round.finishType !== 'none' && round.finishType !== 'normal') {
-        notes.push('x2');
-      }
-    }
-
+    const isWinner = round.winnerId === participantId && round.finishType !== 'none';
     const roundPenalties = round.penalties.filter((p) => p.participantId === participantId);
-    if (roundPenalties.length === 1) {
-      const p = roundPenalties[0];
-      notes.push(`${formatSignedScore(p.amount)} ${PENALTY_SHORT_LABELS[p.category]}`);
-    } else if (roundPenalties.length > 1) {
-      const totalPen = roundPenalties.reduce((sum, p) => sum + p.amount, 0);
-      notes.push(`${formatSignedScore(totalPen)} ceza`);
+
+    const parts: string[] = [];
+
+    if (isWinner) {
+      const finishLabel =
+        round.finishType === 'okey'
+          ? 'okey'
+          : round.finishType === 'elden'
+            ? 'kafa'
+            : 'bitiş';
+      if (entry.penaltyTotal !== 0) {
+        parts.push(`${finishLabel} ${entry.baseScore}`);
+      } else {
+        parts.push(finishLabel);
+      }
+    } else {
+      const mult = entry.multiplierUsed ?? (entry.isDoubleOpen ? 2 : 1);
+      if (entry.didNotOpen) {
+        parts.push(mult > 1 ? `açmadı ${entry.didNotOpenValue ?? 202}×${mult}` : 'açmadı');
+      } else if (mult > 1 && entry.handScore !== 0) {
+        parts.push(`${entry.handScore}×${mult}`);
+      } else if (entry.penaltyTotal !== 0 && entry.baseScore !== 0) {
+        parts.push(`el ${entry.baseScore}`);
+      }
     }
 
-    return notes;
+    if (roundPenalties.length === 1) {
+      const pen = roundPenalties[0];
+      parts.push(`${formatSignedScore(pen.amount)} ${PENALTY_SHORT_LABELS[pen.category]}`);
+    } else if (roundPenalties.length > 1) {
+      parts.push(`${formatSignedScore(entry.penaltyTotal)} ceza`);
+    }
+
+    return parts.join(' · ');
   };
 
   const livePenalties = isViewingActiveSet ? game.currentPenalties : [];
@@ -133,7 +147,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                 {participants.map((p) => {
                   const entry = round.entries[p.id];
                   const net = entry?.netScore ?? 0;
-                  const notes = getCellSubnotes(round, p.id);
+                  const breakdown = getClearBreakdown(round, p.id);
                   const isWinner = round.winnerId === p.id && round.finishType !== 'none';
 
                   return (
@@ -148,11 +162,11 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                         }`}
                         style={{ fontFamily: 'var(--font-mono)' }}
                       >
-                        {net < 0 ? net : formatSignedScore(net).replace(/^\+/, '')}
+                        {net}
                       </div>
-                      {notes.length > 0 && (
-                        <div className="text-[10px] sm:text-[11px] text-[#5C5953] leading-tight mt-0.5 break-words">
-                          {notes.join(' · ')}
+                      {breakdown && (
+                        <div className="text-[10px] sm:text-[11px] text-[#5C5953] leading-tight mt-0.5 break-words tabular-nums">
+                          {breakdown}
                         </div>
                       )}
                     </div>
@@ -164,7 +178,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         </div>
       )}
 
-      {/* Current active round live penalties (only shown on the live active set) */}
+      {/* Current active round live penalties (only shown on live active set) */}
       {livePenalties.length > 0 && (
         <section className="px-3 sm:px-6 pt-5">
           <div className="bg-white border border-[#E4E0D8] rounded-2xl overflow-hidden">
@@ -172,7 +186,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               <h2 className="text-xs sm:text-sm font-semibold text-[#B91C1C]">
                 Bu El Cezaları ({livePenalties.length})
               </h2>
-              <span className="text-xs text-[#5C5953]">El bitince toplama işlenir</span>
+              <span className="text-[11px] text-[#5C5953]">Üst toplama dahildir</span>
             </div>
 
             <ul className="divide-y divide-[#E4E0D8]">

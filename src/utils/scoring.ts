@@ -4,6 +4,7 @@ import {
   CompletedSet,
   FinishType,
   GameConfig,
+  ManualRow,
   Participant,
   PenaltyCategory,
   PenaltyEntry,
@@ -20,13 +21,35 @@ export function createId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-export function formatPairName(m1: string, m2: string): string {
-  const a = m1.trim() || 'Oyuncu 1';
-  const b = m2.trim() || 'Oyuncu 2';
-  return `${a} / ${b}`;
+/**
+ * Safe numeric expression parser for manual Excel cells and custom round inputs.
+ * Supports negative numbers and +/- chains like "101+45", "-101", "202-20".
+ * Never uses eval().
+ */
+export function parseSimpleScore(raw: string | undefined | null): number {
+  if (!raw) return 0;
+  const cleaned = raw.replace(/\s+/g, '').replace(/,/g, '.');
+  if (!cleaned) return 0;
+  // Match signed integer/decimal tokens: e.g. "+101", "-45", "12"
+  const tokens = cleaned.match(/[+-]?\d+(?:\.\d+)?/g);
+  if (!tokens) return 0;
+  const sum = tokens.reduce((acc, tok) => {
+    const n = parseFloat(tok);
+    return Number.isFinite(n) ? acc + n : acc;
+  }, 0);
+  return Math.round(sum);
 }
 
-export function getParticipantLines(p: Participant, mode: GameConfig['mode']): [string] | [string, string] {
+export function isSimpleScoreExpression(raw: string | undefined | null): boolean {
+  if (!raw) return false;
+  const cleaned = raw.replace(/\s+/g, '');
+  return /\d[+-]\d/.test(cleaned);
+}
+
+export function getParticipantLines(
+  p: Participant,
+  mode: GameConfig['mode']
+): [string] | [string, string] {
   if (mode === 'pairs' && p.members) {
     return [
       p.members[0].trim() || 'Oyuncu 1',
@@ -53,6 +76,7 @@ export function getDefaultParticipants(mode: GameConfig['mode']): Participant[] 
 
 export const DEFAULT_CONFIG: GameConfig = {
   mode: 'pairs',
+  ledgerMode: 'guided',
   scoringSystem: 'klasik',
   gameType: 'katlamasiz',
   rules: {
@@ -64,6 +88,26 @@ export const DEFAULT_CONFIG: GameConfig = {
   setSystem: 'single',
   participants: getDefaultParticipants('pairs'),
 };
+
+export function createEmptyManualRows(
+  participants: Participant[],
+  setNumber: number,
+  count: number
+): ManualRow[] {
+  return Array.from({ length: count }, (_, idx) => {
+    const values: Record<string, string> = {};
+    for (const p of participants) {
+      values[p.id] = '';
+    }
+    return {
+      id: createId('mrow'),
+      setNumber,
+      label: `${idx + 1}. El`,
+      values,
+      createdAt: Date.now() + idx,
+    };
+  });
+}
 
 export function createFreshGame(config: GameConfig): ActiveGame {
   const now = Date.now();
@@ -83,15 +127,27 @@ export function createFreshGame(config: GameConfig): ActiveGame {
     };
   });
 
+  // In Serbest Defter (manual Excel mode), pre-create clean ruled rows ready for direct entry
+  const initialRowCount =
+    config.ledgerMode === 'manual'
+      ? config.roundsPerSet ?? 5
+      : 0;
+
   return {
     id: createId('game'),
     config: {
       ...config,
+      ledgerMode: config.ledgerMode ?? 'guided',
       participants: normalizedParticipants,
     },
     currentSet: 1,
     maxSetCreated: 1,
     rounds: [],
+    manualRows:
+      initialRowCount > 0
+        ? createEmptyManualRows(normalizedParticipants, 1, initialRowCount)
+        : [],
+    manualPenalties: [],
     completedSets: [],
     currentPenalties: [],
     createdAt: now,
@@ -105,12 +161,31 @@ function migrateLegacyGame(rawGame: Partial<ActiveGame>): ActiveGame | null {
   if (!rawGame || !rawGame.config || !Array.isArray(rawGame.config.participants)) {
     return null;
   }
-  const currentSet = typeof rawGame.currentSet === 'number' && rawGame.currentSet >= 1 ? rawGame.currentSet : 1;
-  const completedSets = Array.isArray(rawGame.completedSets) ? rawGame.completedSets : [];
+  const currentSet =
+    typeof rawGame.currentSet === 'number' && rawGame.currentSet >= 1
+      ? rawGame.currentSet
+      : 1;
+  const completedSets = Array.isArray(rawGame.completedSets)
+    ? rawGame.completedSets
+    : [];
   const rounds = Array.isArray(rawGame.rounds) ? rawGame.rounds : [];
+  const manualRows = Array.isArray(rawGame.manualRows) ? rawGame.manualRows : [];
+  const manualPenalties = Array.isArray(rawGame.manualPenalties)
+    ? rawGame.manualPenalties
+    : [];
   const maxRoundSet = rounds.reduce((m, r) => Math.max(m, r.setNumber || 1), 1);
-  const maxCompletedSet = completedSets.reduce((m, s) => Math.max(m, s.setNumber || 1), 1);
-  const maxSetCreated = Math.max(rawGame.maxSetCreated ?? 1, currentSet, maxRoundSet, maxCompletedSet);
+  const maxManualSet = manualRows.reduce((m, r) => Math.max(m, r.setNumber || 1), 1);
+  const maxCompletedSet = completedSets.reduce(
+    (m, s) => Math.max(m, s.setNumber || 1),
+    1
+  );
+  const maxSetCreated = Math.max(
+    rawGame.maxSetCreated ?? 1,
+    currentSet,
+    maxRoundSet,
+    maxManualSet,
+    maxCompletedSet
+  );
 
   const mode = rawGame.config.mode ?? 'pairs';
   const participants: Participant[] = rawGame.config.participants.map((p, idx) => {
@@ -127,14 +202,19 @@ function migrateLegacyGame(rawGame: Partial<ActiveGame>): ActiveGame | null {
     config: {
       ...DEFAULT_CONFIG,
       ...rawGame.config,
+      ledgerMode: rawGame.config.ledgerMode ?? 'guided',
       scoringSystem: rawGame.config.scoringSystem ?? 'klasik',
       participants,
     },
     currentSet,
     maxSetCreated,
     rounds,
+    manualRows,
+    manualPenalties,
     completedSets,
-    currentPenalties: Array.isArray(rawGame.currentPenalties) ? rawGame.currentPenalties : [],
+    currentPenalties: Array.isArray(rawGame.currentPenalties)
+      ? rawGame.currentPenalties
+      : [],
     createdAt: rawGame.createdAt ?? Date.now(),
     updatedAt: rawGame.updatedAt ?? Date.now(),
     isFinished: Boolean(rawGame.isFinished),
@@ -184,6 +264,7 @@ export function loadStoredState(): StoredAppState {
         ? {
             ...DEFAULT_CONFIG,
             ...parsed.lastConfig,
+            ledgerMode: parsed.lastConfig.ledgerMode ?? 'guided',
             scoringSystem: parsed.lastConfig.scoringSystem ?? 'klasik',
           }
         : DEFAULT_CONFIG,
@@ -225,7 +306,6 @@ export function getDefaultFinishBonus(
   finishType: FinishType
 ): number {
   if (finishType === 'none') return 0;
-  // In "Bizim Sistem", winner receives 0 (no negative score assumption)
   if (scoringSystem === 'bizim') return 0;
   if (finishType === 'elden') return -202;
   return -101;
@@ -249,14 +329,57 @@ export function sumPenaltiesForParticipant(
     .reduce((sum, p) => sum + p.amount, 0);
 }
 
+export function calculateManualSetBreakdown(
+  game: ActiveGame,
+  setNumber: number
+): {
+  scores: Record<string, number>;
+  penalties: Record<string, number>;
+  totals: Record<string, number>;
+} {
+  const scores: Record<string, number> = {};
+  const penalties: Record<string, number> = {};
+  const totals: Record<string, number> = {};
+
+  for (const p of game.config.participants) {
+    scores[p.id] = 0;
+    penalties[p.id] = 0;
+    totals[p.id] = 0;
+  }
+
+  for (const row of game.manualRows) {
+    if (row.setNumber !== setNumber) continue;
+    for (const p of game.config.participants) {
+      scores[p.id] += parseSimpleScore(row.values[p.id]);
+    }
+  }
+
+  for (const pen of game.manualPenalties) {
+    if (pen.setNumber !== setNumber) continue;
+    if (penalties[pen.participantId] !== undefined) {
+      penalties[pen.participantId] += parseSimpleScore(pen.value);
+    }
+  }
+
+  for (const p of game.config.participants) {
+    totals[p.id] = scores[p.id] + penalties[p.id];
+  }
+
+  return { scores, penalties, totals };
+}
+
 /**
  * Total score for a specific set number.
- * Includes current live penalties only if setNumber equals activeGame.currentSet and game isn't finished.
+ * Automatically sums guided rounds OR manual Excel rows & penalties cleanly.
  */
 export function calculateSetTotals(
   game: ActiveGame,
   setNumber: number
 ): Record<string, number> {
+  if (game.config.ledgerMode === 'manual') {
+    return calculateManualSetBreakdown(game, setNumber).totals;
+  }
+
   const totals: Record<string, number> = {};
   for (const p of game.config.participants) {
     totals[p.id] = 0;
@@ -286,12 +409,26 @@ export function calculateActiveSetTotals(game: ActiveGame): Record<string, numbe
 }
 
 /**
- * Cumulative totals across ALL sets/rounds (including current live penalties).
+ * Cumulative totals across ALL sets/rounds (including current live penalties or manual cells).
  */
 export function calculateAllTimeTotals(game: ActiveGame): Record<string, number> {
   const totals: Record<string, number> = {};
   for (const p of game.config.participants) {
     totals[p.id] = 0;
+  }
+
+  if (game.config.ledgerMode === 'manual') {
+    for (const row of game.manualRows) {
+      for (const p of game.config.participants) {
+        totals[p.id] += parseSimpleScore(row.values[p.id]);
+      }
+    }
+    for (const pen of game.manualPenalties) {
+      if (totals[pen.participantId] !== undefined) {
+        totals[pen.participantId] += parseSimpleScore(pen.value);
+      }
+    }
+    return totals;
   }
 
   for (const round of game.rounds) {
@@ -358,6 +495,8 @@ export function getAllSetNumbers(game: ActiveGame): number[] {
     game.currentSet,
     ...game.completedSets.map((s) => s.setNumber),
     ...game.rounds.map((r) => r.setNumber),
+    ...game.manualRows.map((r) => r.setNumber),
+    ...game.manualPenalties.map((r) => r.setNumber),
     1
   );
   return Array.from({ length: count }, (_, i) => i + 1);
@@ -374,19 +513,20 @@ export function getSetStatus(
   if (setNumber === game.currentSet && !game.isFinished) {
     return { status: 'active' };
   }
-  const rounds = getRoundsForSet(game, setNumber);
-  if (rounds.length > 0 && game.isFinished) {
+  const roundsCount =
+    game.config.ledgerMode === 'manual'
+      ? game.manualRows.filter((r) => r.setNumber === setNumber).length
+      : getRoundsForSet(game, setNumber).length;
+  if (roundsCount > 0 && game.isFinished) {
+    const scores = calculateSetTotals(game, setNumber);
     return {
       status: 'completed',
       completedSet: {
         setNumber,
-        winnerId: determineLowestScoreWinner(
-          game.config.participants,
-          calculateSetTotals(game, setNumber)
-        ),
-        scores: calculateSetTotals(game, setNumber),
-        roundsPlayed: rounds.length,
-        completedAt: rounds[rounds.length - 1].completedAt,
+        winnerId: determineLowestScoreWinner(game.config.participants, scores),
+        scores,
+        roundsPlayed: roundsCount,
+        completedAt: Date.now(),
       },
     };
   }
@@ -417,15 +557,17 @@ export function computeRoundEntry(
       didNotOpen: false,
       didNotOpenValue: null,
       isDoubleOpen: false,
+      multiplierUsed: 1,
       baseScore: finishBonus,
       penaltyTotal,
       netScore: finishBonus + penaltyTotal,
     };
   }
 
+  // Allow custom negative scores when user enters them directly
   const rawValue = draft.didNotOpen
     ? draft.didNotOpenValue ?? 202
-    : Math.max(0, Math.round(draft.handScore || 0));
+    : Math.round(draft.handScore || 0);
 
   let multiplier = 1;
   if (draft.isDoubleOpen) {
@@ -438,10 +580,11 @@ export function computeRoundEntry(
   const baseScore = rawValue * multiplier;
 
   return {
-    handScore: draft.didNotOpen ? 0 : Math.max(0, Math.round(draft.handScore || 0)),
+    handScore: draft.didNotOpen ? 0 : Math.round(draft.handScore || 0),
     didNotOpen: draft.didNotOpen,
     didNotOpenValue: draft.didNotOpen ? draft.didNotOpenValue ?? 202 : null,
     isDoubleOpen: draft.isDoubleOpen,
+    multiplierUsed: multiplier,
     baseScore,
     penaltyTotal,
     netScore: baseScore + penaltyTotal,
@@ -470,21 +613,18 @@ export function recomputeCompletedSetsAndMatch(game: ActiveGame): ActiveGame {
   const updatedSets: CompletedSet[] = [];
 
   for (const existingSet of game.completedSets) {
-    const roundsForSet = game.rounds.filter((r) => r.setNumber === existingSet.setNumber);
-    if (roundsForSet.length === 0) continue;
+    const scores = calculateSetTotals(game, existingSet.setNumber);
+    const roundsPlayed =
+      game.config.ledgerMode === 'manual'
+        ? game.manualRows.filter((r) => r.setNumber === existingSet.setNumber).length
+        : game.rounds.filter((r) => r.setNumber === existingSet.setNumber).length;
 
-    const scores: Record<string, number> = {};
-    for (const p of participants) {
-      scores[p.id] = roundsForSet.reduce(
-        (sum, r) => sum + (r.entries[p.id]?.netScore ?? 0),
-        0
-      );
-    }
+    if (roundsPlayed === 0) continue;
 
     updatedSets.push({
       ...existingSet,
       scores,
-      roundsPlayed: roundsForSet.length,
+      roundsPlayed,
       winnerId: determineLowestScoreWinner(participants, scores),
     });
   }
@@ -538,7 +678,6 @@ export function finalizeRoundAndCheckSet(
   const { roundsPerSet, setSystem, participants } = game.config;
   const roundsThisSet = updatedRounds.filter((r) => r.setNumber === game.currentSet);
 
-  // Serbest mode has no automatic set completion
   if (roundsPerSet === null) {
     return { updatedGame, setJustEnded: null, matchJustEnded: false };
   }
@@ -602,7 +741,6 @@ export function finalizeRoundAndCheckSet(
     };
   }
 
-  // Advance to next set automatically
   const nextSetNum = game.currentSet + 1;
   updatedGame = {
     ...updatedGame,
@@ -620,30 +758,45 @@ export function finalizeRoundAndCheckSet(
 
 export function startManualNewSet(game: ActiveGame): ActiveGame {
   const now = Date.now();
-  const currentSetRounds = getRoundsForSet(game, game.currentSet);
+  const hasPlayedContent =
+    game.config.ledgerMode === 'manual'
+      ? game.manualRows.some((r) => r.setNumber === game.currentSet)
+      : getRoundsForSet(game, game.currentSet).length > 0;
   const updatedSets = [...game.completedSets];
 
-  // Close current set automatically if it has played rounds and isn't closed yet
   if (
-    currentSetRounds.length > 0 &&
+    hasPlayedContent &&
     !updatedSets.some((s) => s.setNumber === game.currentSet)
   ) {
     const scores = calculateSetTotals(game, game.currentSet);
+    const roundsCount =
+      game.config.ledgerMode === 'manual'
+        ? game.manualRows.filter((r) => r.setNumber === game.currentSet).length
+        : getRoundsForSet(game, game.currentSet).length;
     updatedSets.push({
       setNumber: game.currentSet,
       winnerId: determineLowestScoreWinner(game.config.participants, scores),
       scores,
-      roundsPlayed: currentSetRounds.length,
+      roundsPlayed: roundsCount,
       completedAt: now,
     });
   }
 
   const nextSet = Math.max(game.maxSetCreated, game.currentSet) + 1;
+  const newRows =
+    game.config.ledgerMode === 'manual'
+      ? createEmptyManualRows(
+          game.config.participants,
+          nextSet,
+          game.config.roundsPerSet ?? 5
+        )
+      : [];
 
   return {
     ...game,
     currentSet: nextSet,
     maxSetCreated: nextSet,
+    manualRows: [...game.manualRows, ...newRows],
     completedSets: updatedSets.sort((a, b) => a.setNumber - b.setNumber),
     currentPenalties: [],
     isFinished: false,
@@ -705,47 +858,77 @@ export function computeGameStats(game: ActiveGame): {
 
   let highestSingleRound: { name: string; score: number; roundNumber: number } | null = null;
 
-  for (const round of game.rounds) {
-    if (round.winnerId && round.finishType !== 'none' && statsMap[round.winnerId]) {
-      statsMap[round.winnerId].finishCount += 1;
-      if (round.finishType === 'okey' || round.finishType === 'elden') {
-        statsMap[round.winnerId].specialFinishCount += 1;
+  if (game.config.ledgerMode === 'manual') {
+    for (const pen of game.manualPenalties) {
+      const s = statsMap[pen.participantId];
+      if (s) {
+        const amt = parseSimpleScore(pen.value);
+        if (amt !== 0) {
+          s.totalPenalties += amt;
+          s.penaltyCount += 1;
+        }
+      }
+    }
+    game.manualRows.forEach((row, idx) => {
+      for (const p of game.config.participants) {
+        const amt = parseSimpleScore(row.values[p.id]);
+        const s = statsMap[p.id];
+        if (!s) continue;
+        if (amt > s.highestRound) s.highestRound = amt;
+        if (!highestSingleRound || amt > highestSingleRound.score) {
+          if (amt > 0) {
+            highestSingleRound = {
+              name: p.name,
+              score: amt,
+              roundNumber: idx + 1,
+            };
+          }
+        }
+      }
+    });
+  } else {
+    for (const round of game.rounds) {
+      if (round.winnerId && round.finishType !== 'none' && statsMap[round.winnerId]) {
+        statsMap[round.winnerId].finishCount += 1;
+        if (round.finishType === 'okey' || round.finishType === 'elden') {
+          statsMap[round.winnerId].specialFinishCount += 1;
+        }
+      }
+
+      for (const pen of round.penalties) {
+        const s = statsMap[pen.participantId];
+        if (s) {
+          s.totalPenalties += pen.amount;
+          s.penaltyCount += 1;
+        }
+      }
+
+      for (const p of game.config.participants) {
+        const entry = round.entries[p.id];
+        const s = statsMap[p.id];
+        if (!entry || !s) continue;
+        if (entry.didNotOpen) s.didNotOpenCount += 1;
+        if (entry.netScore > s.highestRound) {
+          s.highestRound = entry.netScore;
+        }
+        if (!highestSingleRound || entry.netScore > highestSingleRound.score) {
+          if (entry.netScore > 0) {
+            highestSingleRound = {
+              name: p.name,
+              score: entry.netScore,
+              roundNumber: round.globalRoundNumber,
+            };
+          }
+        }
       }
     }
 
-    for (const pen of round.penalties) {
+    for (const pen of game.currentPenalties) {
       const s = statsMap[pen.participantId];
       if (s) {
         s.totalPenalties += pen.amount;
         s.penaltyCount += 1;
       }
-    }
-
-    for (const p of game.config.participants) {
-      const entry = round.entries[p.id];
-      const s = statsMap[p.id];
-      if (!entry || !s) continue;
-      if (entry.didNotOpen) s.didNotOpenCount += 1;
-      if (entry.netScore > s.highestRound) {
-        s.highestRound = entry.netScore;
-      }
-      if (!highestSingleRound || entry.netScore > highestSingleRound.score) {
-        if (entry.netScore > 0) {
-          highestSingleRound = {
-            name: p.name,
-            score: entry.netScore,
-            roundNumber: round.globalRoundNumber,
-          };
-        }
-      }
-    }
-  }
-
-  for (const pen of game.currentPenalties) {
-    const s = statsMap[pen.participantId];
-    if (s) {
-      s.totalPenalties += pen.amount;
-      s.penaltyCount += 1;
     }
   }
 
